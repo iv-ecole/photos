@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Album photo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500&family=Fraunces:ital,opsz,wght@1,9..144,500&display=swap" rel="stylesheet">
+<style>
+:root{--kraft:#b99768;--page:#efe6d2;--ink:#2f2418;--pen:#2c4a6b;--corner:#1d1812}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--ink);font:17px/1.5 Georgia,serif;
+ background:var(--kraft) repeating-linear-gradient(93deg,rgba(0,0,0,.035) 0 2px,transparent 2px 7px)}
+.sheet{max-width:1180px;margin:28px auto;padding:48px clamp(18px,4vw,56px) 56px;background:var(--page);
+ box-shadow:0 1px 0 #fff8 inset,0 3px 6px rgba(0,0,0,.25),0 24px 40px -14px rgba(40,24,6,.55);border-radius:3px;position:relative}
+.sheet::before{content:"";position:absolute;left:18px;top:30px;bottom:30px;width:10px;
+ background:radial-gradient(circle,#8a7350 0 3px,transparent 4px) 0 0/10px 46px repeat-y;opacity:.55}
+header{text-align:center;margin-bottom:44px}
+h1{font:italic 500 clamp(2.2rem,6vw,3.8rem)/1.1 Fraunces,Georgia,serif;margin:0}
+.sub{font:500 1.9rem Caveat,cursive;color:var(--pen);margin:.2rem 0 0;transform:rotate(-1.5deg)}
+.count{font-size:.9rem;opacity:.6;margin-top:.6rem}
+.grid{columns:230px;column-gap:34px}
+.ph{break-inside:avoid;margin:0 0 34px;padding:12px;background:#fffdf7;position:relative;cursor:zoom-in;
+ box-shadow:0 1px 2px rgba(0,0,0,.3),0 10px 16px -10px rgba(50,30,8,.5);transform:rotate(var(--r));
+ transition:transform .25s}
+.ph:hover,.ph:focus-visible{transform:rotate(0) scale(1.03);z-index:2;outline:none}
+.ph:focus-visible{box-shadow:0 0 0 3px var(--pen)}
+.ph img{display:block;width:100%;min-height:110px;background:#e5d9c0}
+.ph::before,.ph::after{content:"";position:absolute;width:26px;height:26px;pointer-events:none}
+.ph::before{left:-3px;top:-3px;background:linear-gradient(135deg,var(--corner) 50%,transparent 50%)}
+.ph::after{right:-3px;bottom:-3px;background:linear-gradient(-45deg,var(--corner) 50%,transparent 50%)}
+.msg{max-width:420px;margin:12vh auto;text-align:center}
+.msg h2{font:italic 500 2rem Fraunces,serif;margin:0 0 .5rem}
+.msg form{display:flex;gap:8px;margin-top:20px}
+input,button{font:inherit}
+input{flex:1;min-width:0;padding:10px 14px;border:1px solid #8a7350;background:#fffdf7;border-radius:2px}
+button{padding:10px 18px;border:0;background:var(--ink);color:var(--page);border-radius:2px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--pen);outline-offset:2px}
+.err{color:#9b2c1c;min-height:1.5em;margin-top:8px}
+#lb{position:fixed;inset:0;background:rgba(28,17,7,.95);display:none;align-items:center;justify-content:center;z-index:9}
+#lb.on{display:flex}
+#lb img{max-width:92vw;max-height:84vh;box-shadow:0 10px 50px #000;border:10px solid #fffdf7}
+#lb button{position:absolute;background:none;color:#fffdf7;font-size:2.4rem;padding:12px 18px}
+#prev{left:6px}#next{right:6px}#x{top:6px;right:10px}
+#n{position:absolute;bottom:16px;left:0;right:0;text-align:center;color:#d9c9a8;font:1.4rem Caveat,cursive}
+@media(prefers-reduced-motion:reduce){.ph{transition:none}}
+@media(max-width:600px){.sheet{margin:0;border-radius:0}.sheet::before{display:none}.grid{column-gap:22px}}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<div id="lb" role="dialog" aria-label="Photo en grand">
+ <button id="x" aria-label="Fermer">×</button>
+ <button id="prev" aria-label="Photo précédente">‹</button>
+ <img id="big" alt="">
+ <button id="next" aria-label="Photo suivante">›</button>
+ <div id="n"></div>
+</div>
+<script src="albums.js"></script>
+<script>
+const app=document.getElementById('app');
+const slug=(new URLSearchParams(location.search).get('album')||location.hash.slice(1)).trim();
+const A=(window.ALBUMS||{})[slug];
+const sha=async t=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let cur=0;
+
+function notFound(){
+ app.innerHTML='<div class="msg"><h2>Album introuvable</h2><p>Vérifie le lien que l’on t’a envoyé.</p></div>';
+}
+function gate(){
+ app.innerHTML='<div class="msg"><h2>'+esc(A.title)+'</h2><p>Cet album est protégé par un mot de passe.</p>'+
+ '<form id="f"><input id="pw" type="password" placeholder="Mot de passe" autocomplete="current-password" autofocus><button>Ouvrir</button></form><div class="err" id="e" role="alert"></div></div>';
+ document.getElementById('f').onsubmit=async e=>{
+  e.preventDefault();
+  if(await sha(slug+':'+document.getElementById('pw').value)===A.pass){
+   try{sessionStorage.setItem('ok-'+slug,'1')}catch(_){}
+   show();
+  }else document.getElementById('e').textContent='Mot de passe incorrect.';
+ };
+}
+function show(){
+ document.title=A.title;
+ const P=A.photos;
+ app.innerHTML='<div class="sheet"><header><h1>'+esc(A.title)+'</h1>'+(A.subtitle?'<p class="sub">'+esc(A.subtitle)+'</p>':'')+
+  '<div class="count">'+P.length+' photo'+(P.length>1?'s':'')+'</div></header><div class="grid" id="g"></div></div>';
+ const g=document.getElementById('g');
+ P.forEach((f,i)=>{
+  const d=document.createElement('div');
+  d.className='ph';d.tabIndex=0;d.setAttribute('role','button');d.setAttribute('aria-label','Agrandir la photo '+(i+1));
+  d.style.setProperty('--r',(((i*37)%7)-3)*.6+'deg');
+  d.innerHTML='<img loading="lazy" alt="Photo '+(i+1)+'" src="albums/'+encodeURIComponent(slug)+'/t/'+encodeURIComponent(f)+'">';
+  d.onclick=()=>open(i);
+  d.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open(i)}};
+  g.appendChild(d);
+ });
+}
+const lb=document.getElementById('lb'),big=document.getElementById('big');
+function open(i){
+ const P=A.photos;cur=(i+P.length)%P.length;
+ big.src='albums/'+encodeURIComponent(slug)+'/f/'+encodeURIComponent(P[cur]);
+ document.getElementById('n').textContent=(cur+1)+' / '+P.length;
+ lb.classList.add('on');
+}
+const close=()=>lb.classList.remove('on');
+document.getElementById('x').onclick=close;
+document.getElementById('prev').onclick=()=>open(cur-1);
+document.getElementById('next').onclick=()=>open(cur+1);
+lb.onclick=e=>{if(e.target===lb)close()};
+document.addEventListener('keydown',e=>{
+ if(!lb.classList.contains('on'))return;
+ if(e.key==='Escape')close();
+ if(e.key==='ArrowLeft')open(cur-1);
+ if(e.key==='ArrowRight')open(cur+1);
+});
+let sx=0;
+lb.addEventListener('touchstart',e=>sx=e.touches[0].clientX,{passive:true});
+lb.addEventListener('touchend',e=>{const d=e.changedTouches[0].clientX-sx;if(Math.abs(d)>50)open(cur+(d<0?1:-1))});
+
+if(!A||!A.photos||!A.photos.length)notFound();
+else{
+ let ok=!A.pass;
+ try{ok=ok||sessionStorage.getItem('ok-'+slug)==='1'}catch(_){}
+ ok?show():gate();
+}
+</script>
+</body>
+</html>

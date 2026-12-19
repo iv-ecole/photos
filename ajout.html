@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Ajouter des photos</title>
+<style>
+:root{--kraft:#b99768;--page:#efe6d2;--ink:#2f2418;--pen:#2c4a6b}
+*{box-sizing:border-box}
+body{margin:0;padding:20px;background:var(--kraft);color:var(--ink);font:16px/1.5 Georgia,serif}
+main{max-width:680px;margin:0 auto;background:var(--page);padding:32px clamp(18px,4vw,40px);border-radius:3px;box-shadow:0 12px 30px -10px rgba(40,24,6,.5)}
+h1{font:italic 500 2rem Georgia,serif;margin:0 0 6px}
+p.h{margin:0 0 22px;opacity:.75}
+label{display:block;margin:14px 0 4px;font-weight:bold}
+input,textarea{width:100%;font:inherit;padding:9px 12px;border:1px solid #8a7350;background:#fffdf7;border-radius:2px}
+.row{display:flex;gap:8px}
+button{font:inherit;padding:9px 16px;border:0;background:var(--ink);color:var(--page);border-radius:2px;cursor:pointer;white-space:nowrap}
+button.s{background:#8a7350}
+button:focus-visible,input:focus-visible,textarea:focus-visible,#drop:focus-visible{outline:3px solid var(--pen);outline-offset:2px}
+#drop{margin:22px 0 10px;padding:34px 16px;text-align:center;border:2px dashed #8a7350;border-radius:4px;cursor:pointer;background:#fffdf7aa}
+#drop.over{background:#fffdf7;border-color:var(--pen)}
+progress{width:100%}
+#out{margin-top:22px;border-top:1px solid #8a735066;padding-top:6px}
+textarea{height:150px;font:13px/1.4 monospace}
+ol{padding-left:1.2em}
+.note{font-size:.9rem;opacity:.8}
+</style>
+</head>
+<body>
+<main>
+<h1>Ajouter des photos</h1>
+<p class="h">Tout se passe dans ton navigateur : rien n’est envoyé nulle part.</p>
+
+<label for="t">Titre de l’album</label>
+<input id="t" placeholder="Noël 2026">
+<label for="s">Sous-titre (facultatif)</label>
+<input id="s" placeholder="Chez mamie, 24 et 25 décembre">
+<label for="slug">Code du lien</label>
+<div class="row"><input id="slug" placeholder="noel-x7k9q2"><button class="s" id="rnd" type="button">Nouveau code</button></div>
+<p class="note">Pour compléter un album existant, remets exactement son code.</p>
+<label for="pw">Mot de passe (facultatif)</label>
+<input id="pw" placeholder="Laisse vide pour aucun mot de passe">
+
+<div id="drop" tabindex="0" role="button">Glisse tes photos ici ou clique pour les choisir</div>
+<input type="file" id="f" multiple accept="image/*" hidden>
+<progress id="p" hidden></progress>
+<div id="st" role="status"></div>
+
+<div id="out" hidden>
+ <ol>
+  <li><button id="dl" type="button">Télécharger le ZIP</button> puis dézippe-le : tu obtiens un dossier <code>albums</code>. Dépose-le dans ton dépôt GitHub (« Add file » › « Upload files »).</li>
+  <li>Ouvre <code>albums.js</code> sur GitHub (crayon ✏️), colle ce texte entre les accolades <code>{ }</code> :</li>
+ </ol>
+ <textarea id="cfg" readonly></textarea>
+ <p><button id="cp" type="button">Copier le texte</button></p>
+ <p>Lien à partager : <strong id="lnk"></strong></p>
+ <p class="note">Si l’album existe déjà : ne recolle pas toute la ligne, ajoute seulement les nouveaux noms dans sa liste <code>photos</code>.</p>
+</div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const sha=async t=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+const rand=n=>{const a='abcdefghjkmnpqrstuvwxyz23456789';const v=crypto.getRandomValues(new Uint8Array(n));return [...v].map(x=>a[x%a.length]).join('')};
+const slugify=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'album';
+let touched=false,zipBlob=null;
+$('slug').oninput=()=>touched=true;
+$('t').oninput=()=>{if(!touched)$('slug').value=slugify($('t').value)+'-'+rand(6)};
+$('rnd').onclick=()=>{touched=true;$('slug').value=slugify($('t').value)+'-'+rand(6)};
+
+const drop=$('drop');
+drop.onclick=()=>$('f').click();
+drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('f').click()}};
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
+drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');run([...e.dataTransfer.files])};
+$('f').onchange=e=>run([...e.target.files]);
+
+async function shrink(bm,max,q){
+ const k=Math.min(1,max/Math.max(bm.width,bm.height));
+ const c=document.createElement('canvas');c.width=Math.round(bm.width*k);c.height=Math.round(bm.height*k);
+ c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
+ return new Promise(ok=>c.toBlob(ok,'image/jpeg',q));
+}
+async function run(files){
+ files=files.filter(f=>f.type.startsWith('image/'));
+ if(!files.length)return;
+ if(!$('slug').value.trim()){touched=true;$('slug').value=slugify($('t').value)+'-'+rand(6)}
+ const slug=slugify($('slug').value);$('slug').value=slug;
+ const zip=new JSZip(),names=[],base=Date.now().toString(36);
+ let bad=0;
+ $('p').hidden=false;$('p').max=files.length;$('p').value=0;$('out').hidden=true;
+ for(let i=0;i<files.length;i++){
+  $('st').textContent='Préparation de la photo '+(i+1)+' sur '+files.length+'…';
+  try{
+   const bm=await createImageBitmap(files[i],{imageOrientation:'from-image'});
+   const name=base+String(i).padStart(3,'0')+'.jpg';
+   zip.file('albums/'+slug+'/f/'+name,await shrink(bm,1800,.82));
+   zip.file('albums/'+slug+'/t/'+name,await shrink(bm,480,.78));
+   bm.close();names.push(name);
+  }catch(_){bad++}
+  $('p').value=i+1;
+ }
+ if(!names.length){$('st').textContent='Aucune photo lisible. Les fichiers HEIC passent mal sur certains navigateurs : essaie Safari ou exporte en JPEG.';$('p').hidden=true;return}
+ $('st').textContent='Création du ZIP…';
+ zipBlob=await zip.generateAsync({type:'blob'});
+ const pass=$('pw').value;
+ const entry={title:$('t').value.trim()||'Mon album',subtitle:$('s').value.trim(),pass:pass?await sha(slug+':'+pass):'',photos:names};
+ $('cfg').value='  '+JSON.stringify(slug)+': '+JSON.stringify(entry)+',';
+ $('lnk').textContent='https://mon.site/?album='+slug;
+ $('out').hidden=false;$('p').hidden=true;
+ $('st').textContent=names.length+' photo(s) prêtes'+(bad?' ('+bad+' ignorée(s), format illisible)':'')+'.';
+}
+$('dl').onclick=()=>{
+ const a=document.createElement('a');a.href=URL.createObjectURL(zipBlob);a.download=$('slug').value+'.zip';a.click();
+};
+$('cp').onclick=async()=>{
+ try{await navigator.clipboard.writeText($('cfg').value);$('cp').textContent='Copié !'}
+ catch(_){$('cfg').select();$('cp').textContent='Sélectionné : fais Ctrl+C'}
+};
+</script>
+</body>
+</html>
